@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>Delivery Zone Check</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Turf.js/6.5.0/turf.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,700;0,900;1,700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --cream:      #FDF6EC;
+      --warm-white: #FFFBF5;
+      --terra:      #C4622D;
+      --terra-lite: #E8855A;
+      --terra-dark: #9B4A1F;
+      --amber:      #F59E0B;
+      --green:      #15803D;
+      --green-bg:   #DCFCE7;
+      --red:        #B91C1C;
+      --red-bg:     #FEE2E2;
+      --text:       #1C0A00;
+      --muted:      #7C5A3D;
+      --border:     #E2C9B0;
+      --shadow:     0 4px 20px rgba(100,40,0,.12);
+    }
+
+    html, body { height: 100%; }
+
+    body {
+      font-family: 'Nunito', sans-serif;
+      background: var(--cream);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* ── HEADER ─────────────────────────────────────── */
+    header {
+      background: var(--terra);
+      color: #fff;
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+      box-shadow: 0 2px 10px rgba(0,0,0,.2);
+      z-index: 10;
+    }
+    .h-emoji { font-size: 26px; }
+    .h-title {
+      font-family: 'Fraunces', serif;
+      font-size: 19px;
+      font-weight: 900;
+      letter-spacing: -.3px;
+      line-height: 1.15;
+    }
+    .h-sub { font-size: 11.5px; opacity: .85; font-weight: 600; margin-top: 1px; }
+
+    /* mode badge */
+    .mode-badge {
+      margin-left: auto;
+      background: rgba(255,255,255,.25);
+      border: 1.5px solid rgba(255,255,255,.45);
+      border-radius: 20px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .3px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    /* ── MAP ────────────────────────────────────────── */
+    #map {
+      flex: 1;
+      min-height: 0;
+      cursor: crosshair;
+    }
+    #map.customer-cursor { cursor: default; }
+
+    /* ── BOTTOM PANEL ───────────────────────────────── */
+    #panel {
+      background: var(--warm-white);
+      border-top: 2px solid var(--border);
+      padding: 16px 18px 20px;
+      flex-shrink: 0;
+      max-height: 52vh;
+      overflow-y: auto;
+    }
+    #panel::-webkit-scrollbar { width: 4px; }
+    #panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    /* ── TYPOGRAPHY ─────────────────────────────────── */
+    .panel-title {
+      font-family: 'Fraunces', serif;
+      font-size: 18px;
+      font-weight: 900;
+      margin-bottom: 4px;
+    }
+    .panel-sub {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.55;
+      margin-bottom: 14px;
+    }
+    .counter {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--terra);
+      margin-bottom: 12px;
+    }
+
+    /* ── BUTTONS ────────────────────────────────────── */
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+    .btn {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 10px;
+      font-family: 'Nunito', sans-serif;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: transform .12s, opacity .12s;
+      line-height: 1;
+    }
+    .btn:active { transform: scale(.96); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+    .btn-primary { background: var(--terra); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--terra-dark); }
+
+    .btn-ghost { background: #EDE0D4; color: var(--text); }
+    .btn-ghost:hover:not(:disabled) { background: #DDD0C4; }
+
+    .btn-green { background: var(--green); color: #fff; }
+    .btn-green:hover:not(:disabled) { background: #166534; }
+
+    /* ── SHARE BOX ──────────────────────────────────── */
+    .share-box {
+      background: #FFFBF0;
+      border: 2px solid #FCD34D;
+      border-radius: 14px;
+      padding: 16px;
+      margin-top: 14px;
+    }
+    .share-title {
+      font-family: 'Fraunces', serif;
+      font-size: 17px;
+      font-weight: 900;
+      margin-bottom: 10px;
+    }
+    .share-input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 9px;
+      font-size: 11.5px;
+      font-family: monospace;
+      background: #fff;
+      margin-bottom: 10px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .share-note {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.55;
+      margin-top: 10px;
+    }
+    .share-note code {
+      background: #F3E8D8;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 11px;
+    }
+
+    /* ── RESULT BOXES ───────────────────────────────── */
+    .result-card {
+      border-radius: 14px;
+      padding: 16px 18px;
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      border: 2px solid;
+    }
+    .result-card.yes { background: var(--green-bg); border-color: #16A34A; }
+    .result-card.no  { background: var(--red-bg);   border-color: #DC2626; }
+    .result-emoji { font-size: 34px; flex-shrink: 0; line-height: 1; }
+    .result-title {
+      font-family: 'Fraunces', serif;
+      font-size: 17px;
+      font-weight: 900;
+      line-height: 1.2;
+    }
+    .result-card.yes .result-title { color: var(--green); }
+    .result-card.no  .result-title { color: var(--red);   }
+    .result-desc {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+      line-height: 1.5;
+    }
+    .reset-link {
+      display: block;
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--muted);
+      background: none;
+      border: none;
+      cursor: pointer;
+      text-decoration: underline;
+      font-family: 'Nunito', sans-serif;
+      padding: 0;
+    }
+
+    /* ── TAP HINT (pulsing) ─────────────────────────── */
+    .tap-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--terra);
+      color: #fff;
+      padding: 11px 18px;
+      border-radius: 50px;
+      font-size: 14px;
+      font-weight: 700;
+      animation: chipPulse 2.2s ease-in-out infinite;
+      box-shadow: var(--shadow);
+    }
+    @keyframes chipPulse {
+      0%,100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(196,98,45,.35); }
+      50%      { transform: scale(1.02); box-shadow: 0 0 0 9px rgba(196,98,45,0); }
+    }
+
+    /* ── STEP INDICATOR (setup) ─────────────────────── */
+    .steps {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+    .step {
+      width: 26px; height: 26px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800;
+      border: 2px solid var(--border);
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .step.active { background: var(--terra); border-color: var(--terra); color: #fff; }
+    .step.done   { background: var(--green); border-color: var(--green); color: #fff; }
+    .step-line   { flex: 1; height: 2px; background: var(--border); border-radius: 2px; }
+    .step-line.done { background: var(--green); }
+  </style>
+</head>
+<body>
+
+<header id="header">
+  <div class="h-emoji">🍽️</div>
+  <div>
+    <div class="h-title" id="hTitle">Your Restaurant</div>
+    <div class="h-sub">Free Delivery Zone Checker</div>
+  </div>
+  <div class="mode-badge" id="modeBadge">Setup</div>
+</header>
+
+<div id="map"></div>
+<div id="panel"></div>
+
+<script>
+// ════════════════════════════════════════════════════════════════
+//  CONFIGURATION  ← restaurant owners: only edit this section
+// ════════════════════════════════════════════════════════════════
+const CONFIG = {
+  name:         "Your Restaurant",          // ← your restaurant name
+  tagline:      "Barangay Hipodromo, Cebu", // ← shown under the name
+  mapCenter:    [10.3135, 123.9083],        // Hipodromo Oval area
+  defaultZoom:  16,
+  deliveryNote: "We only deliver within Barangay Hipodromo for free."
+};
+// ════════════════════════════════════════════════════════════════
+
+// ── Read URL params ────────────────────────────────────────────
+const urlSearch = new URLSearchParams(window.location.search);
+const nameParam  = urlSearch.get('name');
+const editParam  = urlSearch.get('edit') === 'true';
+const hash = window.location.hash.replace('#','');
+let savedZone = null;
+if (hash.startsWith('zone=')) {
+  try { savedZone = JSON.parse(atob(hash.slice(5))); } catch(e){}
+}
+
+if (nameParam) {
+  CONFIG.name = decodeURIComponent(nameParam);
+}
+
+// ── Map init ───────────────────────────────────────────────────
+const map = L.map('map', { zoomControl: true, tap: true })
+  .setView(CONFIG.mapCenter, CONFIG.defaultZoom);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://openstreetmap.org">OpenStreetMap</a>',
+  maxZoom: 19
+}).addTo(map);
+
+// ── Shared state ───────────────────────────────────────────────
+let drawnPts = [], dotMarkers = [], draftLine = null;
+let zonePoly = null, pinMarker = null;
+
+// ── Decide mode ────────────────────────────────────────────────
+if (savedZone && !editParam) {
+  enterCustomerMode(savedZone);
+} else {
+  enterSetupMode();
+}
+
+// ════════════════════════════════════════════════════════════════
+//  SETUP MODE
+// ════════════════════════════════════════════════════════════════
+function enterSetupMode() {
+  document.getElementById('hTitle').textContent = 'Zone Setup';
+  document.getElementById('modeBadge').textContent = 'Owner';
+  document.getElementById('map').style.cursor = 'crosshair';
+
+  // Hint marker at center
+  L.circleMarker(CONFIG.mapCenter, {
+    radius:9, color:'#C4622D', fillColor:'#C4622D', fillOpacity:.7, weight:2
+  }).addTo(map).bindTooltip('📍 Hipodromo Oval — start drawing around here', { permanent:false });
+
+  renderSetupPanel(false);
+  map.on('click', onSetupClick);
+}
+
+function onSetupClick(e) {
+  const {lat, lng} = e.latlng;
+  drawnPts.push([lat, lng]);
+
+  const dot = L.circleMarker([lat,lng], {
+    radius:7, color:'#C4622D', fillColor:'#FFFBF5', fillOpacity:1, weight:2.5
+  }).addTo(map);
+  dotMarkers.push(dot);
+
+  refreshDraftLine();
+  renderSetupPanel(false);
+}
+
+function refreshDraftLine() {
+  if (draftLine) { map.removeLayer(draftLine); draftLine = null; }
+  if (drawnPts.length > 1) {
+    draftLine = L.polyline(drawnPts, {
+      color:'#C4622D', weight:2.5, dashArray:'7,5', opacity:.75
+    }).addTo(map);
+  }
+}
+
+function undoLast() {
+  if (!drawnPts.length) return;
+  drawnPts.pop();
+  const m = dotMarkers.pop();
+  if (m) map.removeLayer(m);
+  refreshDraftLine();
+  renderSetupPanel(false);
+}
+
+function resetAll() {
+  drawnPts = [];
+  dotMarkers.forEach(m => map.removeLayer(m));
+  dotMarkers = [];
+  if (draftLine)  { map.removeLayer(draftLine);  draftLine  = null; }
+  if (zonePoly)   { map.removeLayer(zonePoly);   zonePoly   = null; }
+  renderSetupPanel(false);
+}
+
+function finishZone() {
+  if (drawnPts.length < 3) return;
+
+  // Clear draft
+  if (draftLine) { map.removeLayer(draftLine); draftLine = null; }
+  dotMarkers.forEach(m => map.removeLayer(m)); dotMarkers = [];
+
+  // Draw closed polygon
+  zonePoly = L.polygon(drawnPts, {
+    color:'#C4622D', weight:3,
+    fillColor:'#E08255', fillOpacity:.18
+  }).addTo(map);
+  map.fitBounds(zonePoly.getBounds(), {padding:[40,40]});
+
+  renderSetupPanel(true);
+}
+
+function renderSetupPanel(done) {
+  const n = drawnPts.length;
+  const panel = document.getElementById('panel');
+
+  if (!done) {
+    panel.innerHTML = `
+      <div class="steps">
+        <div class="step ${n > 0 ? 'done' : 'active'}">1</div>
+        <div class="step-line ${n >= 3 ? 'done' : ''}"></div>
+        <div class="step ${n >= 3 ? 'active' : ''}">2</div>
+        <div class="step-line"></div>
+        <div class="step">3</div>
+      </div>
+      <div class="panel-title">Draw Your Delivery Zone</div>
+      <div class="panel-sub">
+        ${n === 0
+          ? '👆 Tap on the map to place your first point. Trace around the boundary of your barangay.'
+          : n < 3
+          ? `Keep tapping! Trace around Barangay Hipodromo. (${3 - n} more point${3-n!==1?'s':''} minimum)`
+          : `✅ ${n} points placed. Tap <strong>Done</strong> to close the zone and get your link.`}
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-ghost" onclick="undoLast()">↩ Undo</button>
+        <button class="btn btn-ghost" onclick="resetAll()">🗑 Reset</button>
+        <button class="btn btn-green" ${n < 3 ? 'disabled' : ''} onclick="finishZone()">✔ Done — Get Link</button>
+      </div>
+    `;
+  } else {
+    // Generate URL
+    const encoded = btoa(JSON.stringify(drawnPts));
+    const base = window.location.href.split('#')[0].split('?')[0];
+    const shareUrl = `${base}#zone=${encoded}`;
+
+    panel.innerHTML = `
+      <div class="share-box">
+        <div class="share-title">🎉 Your zone is saved!</div>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:10px;">
+          Send this link to your customers — they'll see your delivery zone on the map:
+        </p>
+        <input class="share-input" type="text" id="shareUrl" value="${shareUrl}" readonly
+          onclick="this.select();this.setSelectionRange(0,99999);"
+          style="cursor:text;user-select:all;-webkit-user-select:all;">
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="copyShareUrl()">📋 Copy Link</button>
+          <button class="btn btn-ghost"   onclick="previewMode('${encoded}')">👁 Preview</button>
+          <button class="btn btn-ghost"   onclick="resetAll(); refreshDraftLine();">✏️ Redraw</button>
+        </div>
+        <p class="share-note">
+          💡 To update the zone later, add <code>?edit=true</code> to any link and redraw.
+          <br>💡 To add your restaurant name to the link: add <code>?name=Your+Name</code> before the <code>#</code>.
+        </p>
+      </div>
+    `;
+  }
+}
+
+function copyShareUrl() {
+  const input = document.getElementById('shareUrl');
+  input.select();
+  input.setSelectionRange(0, 99999); // mobile support
+
+  let copied = false;
+
+  // Method 1: modern clipboard API
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(input.value).then(() => {
+      showCopied(); copied = true;
+    }).catch(() => {});
+  }
+
+  // Method 2: execCommand fallback (works in iframes, older browsers)
+  if (!copied) {
+    try {
+      document.execCommand('copy');
+      showCopied(); copied = true;
+    } catch(e) {}
+  }
+
+  // Method 3: last resort — show a prompt so they can copy manually
+  if (!copied) {
+    window.prompt('Copy this link (Ctrl+C / Cmd+C):', input.value);
+  }
+}
+
+function showCopied() {
+  const btn = document.querySelector('.btn-primary');
+  if (btn) {
+    btn.textContent = '✅ Copied!';
+    setTimeout(() => { btn.textContent = '📋 Copy Link'; }, 2500);
+  }
+}
+
+function previewMode(encoded) {
+  window.location.hash = 'zone=' + encoded;
+  window.location.reload();
+}
+
+// ════════════════════════════════════════════════════════════════
+//  CUSTOMER MODE
+// ════════════════════════════════════════════════════════════════
+function enterCustomerMode(zone) {
+  document.getElementById('hTitle').textContent = CONFIG.name;
+  document.getElementById('modeBadge').textContent = 'Delivery';
+  document.getElementById('map').classList.add('customer-cursor');
+
+  // Draw zone polygon
+  zonePoly = L.polygon(zone, {
+    color:'#C4622D', weight:3,
+    fillColor:'#E08255', fillOpacity:.15
+  }).addTo(map);
+  map.fitBounds(zonePoly.getBounds(), {padding:[50,50]});
+
+  // Zone label
+  const center = zonePoly.getBounds().getCenter();
+  L.marker(center, {
+    icon: L.divIcon({
+      html:`<div style="
+        background:rgba(196,98,45,.88);color:#fff;
+        padding:4px 10px;border-radius:20px;
+        font-family:Nunito,sans-serif;font-size:12px;font-weight:700;
+        white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2);
+      ">🛵 Free Delivery Zone</div>`,
+      className:'',
+      iconAnchor:[60,10]
+    })
+  }).addTo(map);
+
+  renderCustomerWait();
+  map.on('click', (e) => onCustomerClick(e, zone));
+}
+
+function renderCustomerWait() {
+  document.getElementById('panel').innerHTML = `
+    <div class="panel-title">Where are you?</div>
+    <div class="panel-sub">Tap anywhere on the map to drop your pin and check if we deliver to you!</div>
+    <span class="tap-chip">👆 Tap the map</span>
+  `;
+}
+
+function onCustomerClick(e, zone) {
+  const {lat, lng} = e.latlng;
+
+  if (pinMarker) map.removeLayer(pinMarker);
+
+  // Custom pin icon
+  const pinIcon = L.divIcon({
+    html:`<div style="
+        width:28px;height:38px;position:relative;
+        filter:drop-shadow(0 3px 6px rgba(0,0,0,.35));
+      ">
+      <div style="
+        width:28px;height:28px;
+        background:#C4622D;border:3px solid #fff;
+        border-radius:50% 50% 50% 0;
+        transform:rotate(-45deg);
+      "></div>
+      <div style="
+        position:absolute;top:7px;left:7px;
+        width:10px;height:10px;
+        background:#fff;border-radius:50%;
+        transform:rotate(0deg);
+      "></div>
+    </div>`,
+    iconSize:[28,38], iconAnchor:[14,38], className:''
+  });
+
+  pinMarker = L.marker([lat,lng], {icon:pinIcon}).addTo(map);
+
+  // Point-in-polygon check with Turf
+  const pt  = turf.point([lng, lat]);
+  // Close the ring
+  const ring = [...zone.map(p=>[p[1],p[0]]), [zone[0][1],zone[0][0]]];
+  const poly = turf.polygon([ring]);
+  const inside = turf.booleanPointInPolygon(pt, poly);
+
+  renderResult(inside);
+}
+
+function renderResult(inside) {
+  const panel = document.getElementById('panel');
+  if (inside) {
+    panel.innerHTML = `
+      <div class="result-card yes">
+        <div class="result-emoji">🛵</div>
+        <div>
+          <div class="result-title">Yes, we deliver to you!</div>
+          <div class="result-desc">Your location is within our free delivery zone. Go ahead and order! 🎉</div>
+        </div>
+      </div>
+      <button class="reset-link" onclick="renderCustomerWait(); if(pinMarker){map.removeLayer(pinMarker);pinMarker=null;}">
+        ← Try a different location
+      </button>
+    `;
+  } else {
+    panel.innerHTML = `
+      <div class="result-card no">
+        <div class="result-emoji">😔</div>
+        <div>
+          <div class="result-title">Outside our delivery zone</div>
+          <div class="result-desc">${CONFIG.deliveryNote}</div>
+        </div>
+      </div>
+      <button class="reset-link" onclick="renderCustomerWait(); if(pinMarker){map.removeLayer(pinMarker);pinMarker=null;}">
+        ← Try a different location
+      </button>
+    `;
+  }
+}
+</script>
+</body>
+</html>
